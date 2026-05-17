@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main, feature/**]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-lint-test:
+    name: Backend – Lint & Test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: bi_migration
+          POSTGRES_PASSWORD: bi_migration_pass
+          POSTGRES_DB: bi_migration
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+      redis:
+        image: redis:7
+        options: --health-cmd "redis-cli ping" --health-interval 5s
+        ports:
+          - 6379:6379
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r backend/requirements.txt
+        working-directory: .
+
+      - name: Lint (ruff)
+        run: pip install ruff && ruff check backend/
+
+      - name: Run tests
+        env:
+          DATABASE_URL: postgresql+asyncpg://bi_migration:bi_migration_pass@localhost:5432/bi_migration
+          REDIS_URL: redis://localhost:6379
+          GOOGLE_APPLICATION_CREDENTIALS: /dev/null
+          AZURE_TENANT_ID: test
+          AZURE_CLIENT_ID: test
+          AZURE_CLIENT_SECRET: test
+          JWT_SECRET_KEY: test-secret-key-for-ci
+        run: pytest backend/tests/ -v --tb=short
+        working-directory: .
+
+  frontend-lint-build:
+    name: Frontend – Lint & Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        run: npm ci
+        working-directory: frontend
+
+      - name: Lint
+        run: npm run lint
+        working-directory: frontend
+
+      - name: Build
+        run: npm run build
+        working-directory: frontend
